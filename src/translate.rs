@@ -114,18 +114,13 @@ impl OllamaTranslator {
         self.history.clear();
     }
 
-    pub async fn list_models(base_url: &str) -> Vec<String> {
+    pub async fn check_and_list_models(base_url: &str) -> Result<Vec<String>> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
-            .build()
-            .unwrap_or_default();
+            .build()?;
         let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
-        let Ok(resp) = client.get(url).send().await else {
-            return Vec::new();
-        };
-        let Ok(parsed) = resp.json::<OllamaTagsResponse>().await else {
-            return Vec::new();
-        };
+        let resp = client.get(url).send().await?.error_for_status()?;
+        let parsed = resp.json::<OllamaTagsResponse>().await?;
         let mut names: Vec<String> = parsed
             .models
             .unwrap_or_default()
@@ -135,7 +130,14 @@ impl OllamaTranslator {
             .collect();
         names.sort();
         names.dedup();
-        names
+        Ok(names)
+    }
+
+    #[allow(dead_code)]
+    pub async fn list_models(base_url: &str) -> Vec<String> {
+        Self::check_and_list_models(base_url)
+            .await
+            .unwrap_or_default()
     }
 
     pub async fn translate(&mut self, text: &str) -> Result<String> {

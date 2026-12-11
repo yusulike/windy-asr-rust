@@ -33,6 +33,7 @@
 - **실시간 로컬 번역 (`Ollama`)**: 로컬 Ollama 서버(`http://127.0.0.1:11434`)와 연동해 문맥 히스토리 유지 및 말투(`as_is`, `polite`, `informal`) 옵션을 지원합니다.
 - **플로팅 자막 오버레이**: 반투명 독립 오버레이 뷰포트, 클릭 투과(Click-through), 자동 숨김 타이머 지원.
 - **세션 동시 녹음**: 오디오(`.wav`), 화자 턴 개행을 유지한 대본(`.txt`), 발화 시간에 맞춰 분할된 자막(`.srt`)을 동시에 기록합니다.
+- **앱 내 원클릭 모델 다운로드**: 로컬에 Cohere GGUF 모델이 없으면 앱 화면에서 바로 다운로드 버튼과 실시간 진행률 바로 Hugging Face에서 자동 다운로드할 수 있습니다.
 - **한/영 UI 자동 지원**: Windows 시스템 언어를 자동 감지하여 한글 Windows에서는 한국어, 그 외 환경에서는 영어로 표시하며 헤더의 `EN`/`KO` 버튼으로 즉시 전환할 수 있습니다.
 - **WAV 벤치마크 CLI**: `--bench-wav` 모드로 모델 로드 시간, VAD 세그먼트 수, RTF(Real-Time Factor)를 측정할 수 있습니다.
 
@@ -77,6 +78,16 @@ cargo run --release
 
 ```powershell
 cargo run --release -- --bench-wav sample.wav ja cohere-2.0-nano-Q8_0
+```
+
+### 포터블 Windows ZIP 패키징
+
+`windy-asr-rs.exe`와 `native/` DLL(`transcribe.dll`, `onnxruntime.dll`)을 하나의 포터블 ZIP으로 묶어 배포할 수 있습니다:
+
+```bash
+WINDY_ASR_NATIVE_DIR=/path/to/native_dlls \
+ORT_DYLIB_PATH=/path/to/onnxruntime.dll \
+./scripts/package_portable.sh win64-cuda12
 ```
 
 ### 테스트 실행

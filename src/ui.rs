@@ -1,7 +1,8 @@
 use crate::audio::{list_audio_devices, start_audio_capture, AudioDeviceInfo, SPECTRUM_BANDS};
 use crate::cohere_ffi::CohereEngine;
 use crate::config::{
-    is_model_available, AppSettings, COHERE_MODEL_PRESETS, SUPPORTED_LANGUAGES, TARGET_LANGUAGES,
+    cohere_model_download_url, default_models_dir, is_model_available, preset_filename,
+    AppSettings, COHERE_MODEL_PRESETS, SUPPORTED_LANGUAGES, TARGET_LANGUAGES,
 };
 use crate::filters::TextDeduplicator;
 use crate::i18n::UiLang;
@@ -43,7 +44,19 @@ enum UiEvent {
         id: u64,
         translated_line: String,
     },
-    OllamaModels(Vec<String>),
+    OllamaStatus {
+        reachable: bool,
+        models: Vec<String>,
+    },
+    DownloadProgress {
+        model: String,
+        downloaded: u64,
+        total: Option<u64>,
+    },
+    DownloadFinished {
+        model: String,
+        result: Result<PathBuf, String>,
+    },
     Stopped,
 }
 
@@ -59,8 +72,15 @@ pub struct WindyAsrRsApp {
     settings: AppSettings,
     devices: Vec<AudioDeviceInfo>,
     ollama_models: Vec<String>,
+    ollama_reachable: Option<bool>,
     show_advanced: bool,
     show_sidebar: bool,
+
+    downloading_model: Option<String>,
+    download_downloaded: u64,
+    download_total: Option<u64>,
+    download_error: Option<String>,
+    download_cancel: Arc<AtomicBool>,
 
     status_text: String,
     status_kind: StatusKind,
@@ -111,8 +131,14 @@ impl WindyAsrRsApp {
                 "translategemma".to_string(),
                 "translategemma:4b".to_string(),
             ],
+            ollama_reachable: None,
             show_advanced: true,
             show_sidebar: true,
+            downloading_model: None,
+            download_downloaded: 0,
+            download_total: None,
+            download_error: None,
+            download_cancel: Arc::new(AtomicBool::new(false)),
             status_text: ui_lang.t("Ready", "대기 중").to_string(),
             status_kind: StatusKind::Idle,
             audio_level: 0.0,
@@ -141,10 +167,110 @@ impl WindyAsrRsApp {
         let tx = self.ui_tx.clone();
         let url = self.settings.ollama_url.clone();
         self.rt.spawn(async move {
-            let models = OllamaTranslator::list_models(&url).await;
-            if !models.is_empty() {
-                let _ = tx.send(UiEvent::OllamaModels(models));
+            match OllamaTranslator::check_and_list_models(&url).await {
+                Ok(models) => {
+                    let _ = tx.send(UiEvent::OllamaStatus {
+                        reachable: true,
+                        models,
+                    });
+                }
+                Err(_) => {
+                    let _ = tx.send(UiEvent::OllamaStatus {
+                        reachable: false,
+                        models: Vec::new(),
+                    });
+                }
             }
+        });
+    }
+
+    fn start_model_download(&mut self, preset_name: &str) {
+        if self.downloading_model.is_some() {
+            return;
+        }
+        let Some(url) = cohere_model_download_url(preset_name) else {
+            return;
+        };
+        let Some(filename) = preset_filename(preset_name) else {
+            return;
+        };
+
+        let model = preset_name.to_string();
+        let models_dir = default_models_dir();
+        let final_path = models_dir.join(filename);
+        let part_path = models_dir.join(format!("{filename}.part"));
+
+        self.downloading_model = Some(model.clone());
+        self.download_downloaded = 0;
+        self.download_total = None;
+        self.download_error = None;
+        self.download_cancel.store(false, Ordering::SeqCst);
+
+        let cancel = self.download_cancel.clone();
+        let tx = self.ui_tx.clone();
+        let url = url.to_string();
+
+        self.rt.spawn(async move {
+            let res: Result<PathBuf, String> = async {
+                std::fs::create_dir_all(&models_dir)
+                    .map_err(|e| format!("Failed to create models dir: {e}"))?;
+
+                let client = reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(15))
+                    .build()
+                    .map_err(|e| format!("HTTP client error: {e}"))?;
+
+                let mut resp = client
+                    .get(&url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {e}"))?
+                    .error_for_status()
+                    .map_err(|e| format!("HTTP error: {e}"))?;
+
+                let total = resp.content_length();
+                let mut file = std::fs::File::create(&part_path)
+                    .map_err(|e| format!("Cannot create file: {e}"))?;
+
+                let mut downloaded: u64 = 0;
+                let mut last_report: u64 = 0;
+                while let Some(chunk) = resp
+                    .chunk()
+                    .await
+                    .map_err(|e| format!("Download interrupted: {e}"))?
+                {
+                    if cancel.load(Ordering::Relaxed) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part_path);
+                        return Err("Cancelled".to_string());
+                    }
+                    use std::io::Write;
+                    file.write_all(&chunk)
+                        .map_err(|e| format!("Write error: {e}"))?;
+                    downloaded += chunk.len() as u64;
+                    if downloaded.saturating_sub(last_report) >= 262_144 {
+                        last_report = downloaded;
+                        let _ = tx.send(UiEvent::DownloadProgress {
+                            model: model.clone(),
+                            downloaded,
+                            total,
+                        });
+                    }
+                }
+                drop(file);
+                if final_path.exists() {
+                    let _ = std::fs::remove_file(&final_path);
+                }
+                std::fs::rename(&part_path, &final_path)
+                    .map_err(|e| format!("Failed to finalize model file: {e}"))?;
+                Ok(final_path)
+            }
+            .await;
+
+            if res.is_err() {
+                let _ = std::fs::remove_file(&part_path);
+            }
+            let _ = tx.send(UiEvent::DownloadFinished { model, result: res });
         });
     }
 
@@ -256,8 +382,41 @@ impl WindyAsrRsApp {
                         entry.created_at = Instant::now();
                     }
                 }
-                UiEvent::OllamaModels(models) => {
-                    self.ollama_models = models;
+                UiEvent::OllamaStatus { reachable, models } => {
+                    self.ollama_reachable = Some(reachable);
+                    if !models.is_empty() {
+                        self.ollama_models = models;
+                    }
+                }
+                UiEvent::DownloadProgress {
+                    model,
+                    downloaded,
+                    total,
+                } => {
+                    if self.downloading_model.as_deref() == Some(model.as_str()) {
+                        self.download_downloaded = downloaded;
+                        self.download_total = total;
+                    }
+                }
+                UiEvent::DownloadFinished { model, result } => {
+                    self.downloading_model = None;
+                    match result {
+                        Ok(path) => {
+                            info!("Downloaded model {} to {}", model, path.display());
+                            self.download_error = None;
+                            if self.status_kind == StatusKind::Error {
+                                self.status_kind = StatusKind::Idle;
+                                self.status_text =
+                                    self.ui_lang().t("Ready", "대기 중").to_string();
+                            }
+                        }
+                        Err(err) => {
+                            if err != "Cancelled" {
+                                error!("Model download failed ({}): {}", model, err);
+                                self.download_error = Some(err);
+                            }
+                        }
+                    }
                 }
                 UiEvent::Stopped => {
                     self.is_running = false;
@@ -496,6 +655,115 @@ impl WindyAsrRsApp {
 
                         ui.add_space(12.0);
 
+                        // 1-b. 선택된 Cohere 모델 미설치 / 다운로드 진행 카드
+                        let selected_model = self.settings.cohere_model.clone();
+                        let model_missing = !is_model_available(&selected_model)
+                            && cohere_model_download_url(&selected_model).is_some();
+                        if model_missing || self.downloading_model.is_some() {
+                            egui::Frame::NONE
+                                .fill(Theme::BG_CARD)
+                                .stroke(Stroke::new(1.0_f32, Theme::BLUE_BORDER))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                .show(ui, |ui| {
+                                    ui.set_width(avail_w - 22.0);
+                                    if let Some(ref dl_name) = self.downloading_model.clone() {
+                                        let mb_done =
+                                            self.download_downloaded as f64 / (1024.0 * 1024.0);
+                                        let (frac, text) = if let Some(tot) = self.download_total {
+                                            let mb_tot = tot as f64 / (1024.0 * 1024.0);
+                                            let f = (self.download_downloaded as f32
+                                                / tot.max(1) as f32)
+                                                .clamp(0.0, 1.0);
+                                            (
+                                                f,
+                                                format!(
+                                                    "{}: {mb_done:.1} / {mb_tot:.1} MB ({:.0}%)",
+                                                    lang.t("Downloading", "다운로드 중"),
+                                                    f * 100.0
+                                                ),
+                                            )
+                                        } else {
+                                            (
+                                                0.0,
+                                                format!(
+                                                    "{}: {mb_done:.1} MB",
+                                                    lang.t("Downloading", "다운로드 중")
+                                                ),
+                                            )
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(dl_name)
+                                                .size(11.5)
+                                                .strong()
+                                                .color(Theme::TEXT_PRIMARY),
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::ProgressBar::new(frac)
+                                                .desired_height(6.0)
+                                                .fill(Theme::TEAL),
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(text)
+                                                    .size(10.5)
+                                                    .color(Theme::TEXT_SECONDARY),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .small_button(lang.t("Cancel", "취소"))
+                                                        .clicked()
+                                                    {
+                                                        self.download_cancel
+                                                            .store(true, Ordering::SeqCst);
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    } else {
+                                        ui.label(
+                                            egui::RichText::new(lang.t(
+                                                "ASR model not found locally",
+                                                "ASR 모델이 설치되어 있지 않습니다",
+                                            ))
+                                            .size(11.5)
+                                            .strong()
+                                            .color(Theme::BLUE),
+                                        );
+                                        ui.add_space(4.0);
+                                        let dl_btn = egui::Button::new(
+                                            egui::RichText::new(format!(
+                                                "⬇  {} ({selected_model})",
+                                                lang.t("Download Model", "모델 다운로드")
+                                            ))
+                                            .size(11.5)
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                        )
+                                        .fill(Theme::BLUE_BG)
+                                        .stroke(Stroke::new(1.0_f32, Theme::BLUE_BORDER))
+                                        .corner_radius(CornerRadius::same(6))
+                                        .min_size(Vec2::new(avail_w - 22.0, 28.0));
+                                        if ui.add(dl_btn).clicked() {
+                                            self.start_model_download(&selected_model);
+                                        }
+                                        if let Some(ref err) = self.download_error {
+                                            ui.add_space(3.0);
+                                            ui.label(
+                                                egui::RichText::new(err)
+                                                    .size(10.5)
+                                                    .color(Theme::RED_TEXT),
+                                            );
+                                        }
+                                    }
+                                });
+                            ui.add_space(10.0);
+                        }
+
                         // 2. 실시간 오디오 스펙트럼 카드
                         let rms_db = if self.audio_level > 1e-6 {
                             20.0 * self.audio_level.log10()
@@ -624,12 +892,63 @@ impl WindyAsrRsApp {
                                     .changed()
                                     {
                                         let _ = self.settings.save();
+                                        if self.settings.translation_enabled {
+                                            self.refresh_ollama_models();
+                                        }
                                     }
                                 },
                             );
                         });
 
                         if self.settings.translation_enabled {
+                            if self.ollama_reachable == Some(false) {
+                                ui.add_space(4.0);
+                                egui::Frame::NONE
+                                    .fill(Theme::RED_BG)
+                                    .stroke(Stroke::new(1.0_f32, Theme::RED_BORDER))
+                                    .corner_radius(CornerRadius::same(6))
+                                    .inner_margin(egui::Margin::symmetric(8, 6))
+                                    .show(ui, |ui| {
+                                        ui.set_width(avail_w - 18.0);
+                                        ui.label(
+                                            egui::RichText::new(lang.t(
+                                                "Ollama server not detected",
+                                                "Ollama 서버가 감지되지 않았습니다",
+                                            ))
+                                            .size(11.0)
+                                            .strong()
+                                            .color(Theme::RED_TEXT),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(&self.settings.ollama_url)
+                                                .size(10.0)
+                                                .monospace()
+                                                .color(Theme::TEXT_SECONDARY),
+                                        );
+                                        ui.add_space(2.0);
+                                        ui.horizontal(|ui| {
+                                            ui.hyperlink_to(
+                                                egui::RichText::new(
+                                                    lang.t("Install Ollama", "Ollama 설치 안내"),
+                                                )
+                                                .size(10.5)
+                                                .color(Theme::TEAL_HOVER),
+                                                "https://ollama.com/download",
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .small_button(lang.t("Retry", "다시 확인"))
+                                                        .clicked()
+                                                    {
+                                                        self.refresh_ollama_models();
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
+                            }
                             ui.add_space(4.0);
                             ui.label(
                                 egui::RichText::new(lang.t("Target Language", "번역 언어"))

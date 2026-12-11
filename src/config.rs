@@ -9,6 +9,38 @@ pub const COHERE_MODEL_PRESETS: &[(&str, &str)] = &[
     ("cohere-2.0-Q8_0", "cohere-transcribe-2.0-Q8_0.gguf"),
 ];
 
+pub fn cohere_model_download_url(preset_name: &str) -> Option<&'static str> {
+    match preset_name.trim() {
+        "cohere-2.0-nano-Q8_0" => Some(
+            "https://huggingface.co/ArifiLabs/Cohere-Transcribe-2.0-Nano-GGUF/resolve/main/cohere-transcribe-2.0-nano-q8_0.gguf",
+        ),
+        "cohere-2.0-Q4_K_M" => Some(
+            "https://huggingface.co/devopsfortunato/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2.0-Q4_K_M.gguf",
+        ),
+        "cohere-2.0-Q8_0" => Some(
+            "https://huggingface.co/devopsfortunato/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2.0-Q8_0.gguf",
+        ),
+        _ => None,
+    }
+}
+
+pub fn default_models_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("WINDY_ASR_MODELS_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    PathBuf::from("./models")
+}
+
+pub fn preset_filename(preset_name: &str) -> Option<&'static str> {
+    COHERE_MODEL_PRESETS
+        .iter()
+        .find(|(k, _)| *k == preset_name.trim())
+        .map(|(_, f)| *f)
+}
+
 pub const SUPPORTED_LANGUAGES: &[(&str, &str, &str)] = &[
     ("auto", "Auto Detect", "자동 감지 (Auto)"),
     ("ja", "Japanese (日本語)", "일본어 (日本語)"),

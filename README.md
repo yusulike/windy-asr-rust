@@ -33,6 +33,7 @@
 - **Local Translation (`Ollama`)**: Translates recognized utterances via a local Ollama server (`http://127.0.0.1:11434`) with configurable model, context window size, and tone (`as_is`, `polite`, `informal`).
 - **Floating Subtitle Overlay**: Dedicated transparent overlay viewport with optional click-through mode and auto-hide timer.
 - **Synchronized Session Recording**: Simultaneously streams audio to `.wav`, dialogue-formatted transcript to `.txt`, and time-split subtitles to `.srt`.
+- **One-Click Model Download**: Automatically detects missing Cohere GGUF models and lets you download them from Hugging Face directly inside the app with a live progress bar.
 - **Bilingual UI (English / Korean)**: Automatically detects the Windows UI language (Korean on Korean Windows, English on all other locales) with a one-click `EN`/`KO` toggle in the header.
 - **CLI WAV Benchmark**: Built-in `--bench-wav` mode to measure model load time, VAD segmentation, and real-time factor (RTF).
 
@@ -77,6 +78,16 @@ cargo run --release
 
 ```powershell
 cargo run --release -- --bench-wav sample.wav ja cohere-2.0-nano-Q8_0
+```
+
+### Packaging a Portable Windows ZIP
+
+Bundle `windy-asr-rs.exe` together with your `native/` DLLs (`transcribe.dll`, `onnxruntime.dll`) into a ready-to-run portable archive:
+
+```bash
+WINDY_ASR_NATIVE_DIR=/path/to/native_dlls \
+ORT_DYLIB_PATH=/path/to/onnxruntime.dll \
+./scripts/package_portable.sh win64-cuda12
 ```
 
 ### Running Tests
