@@ -1,0 +1,27 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Local runtime configuration & outputs
+settings_rs.json
+recording/
+*.log
+
+# External model weights & native runtime binaries (user-supplied)
+models/
+native/
+*.gguf
+*.dll
+*.so
+*.dylib
+
+# Test audio artifacts
+*.wav
+*.mp3
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
