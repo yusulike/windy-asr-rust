@@ -7,6 +7,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows-0078D6" alt="Platform: Windows" height="20" />
   <img src="https://img.shields.io/badge/ASR-Cohere%20Transcribe%202.0-1ac2b3" alt="ASR: Cohere Transcribe 2.0" height="20" />
   <img src="https://img.shields.io/badge/Translation-Ollama-111111?logo=ollama&logoColor=white" alt="Translation: Ollama" height="20" />
+  <a href="https://youtu.be/KavFvW6RacE"><img src="https://img.shields.io/badge/YouTube-Demo%20Video-FF0000?logo=youtube&logoColor=white" alt="YouTube 데모 영상 보기" height="20" /></a>
 </p>
 
 > **Windows용 실시간 로컬 음성 인식(ASR) 및 실시간 번역 데스크톱 앱**
@@ -15,7 +16,9 @@
 
 **Windy ASR (Rust)**는 PC 마이크 또는 시스템 사운드(WASAPI 루프백)를 캡처해 **저지연 로컬 음성 인식(Cohere Transcribe 2.0)**과 **실시간 로컬 번역(Ollama)**을 수행하며, 반투명 플로팅 자막 오버레이와 `.wav` / `.txt` / `.srt` 동시 세션 녹음을 제공하는 Rust(`egui`) 데스크톱 애플리케이션입니다.
 
-![Windy ASR (Rust) — 한국어 UI](./assets/screenshot_ko.png)
+[![Windy ASR (Rust) — YouTube 데모 영상 보기](./assets/screenshot_ko.png)](https://youtu.be/KavFvW6RacE)
+
+▶ **[YouTube에서 데모 영상 보기](https://youtu.be/KavFvW6RacE)** — 100% 로컬 실시간 음성 인식·번역 및 플로팅 오버레이
 
 <details>
 <summary>English UI 미리보기 (영문/기타 로캘 Windows에서 자동 선택)</summary>
