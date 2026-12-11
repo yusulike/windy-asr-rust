@@ -31,6 +31,9 @@ NATIVE_DIR="${WINDY_ASR_NATIVE_DIR:-./native}"
 if [[ -f "${NATIVE_DIR}/transcribe.dll" ]]; then
   echo "[3/4] Copying native ASR DLLs from ${NATIVE_DIR}..."
   cp "${NATIVE_DIR}"/*.dll "${STAGE_DIR}/native/" 2>/dev/null || true
+  if [[ -d "${NATIVE_DIR}/licenses" ]]; then
+    cp -r "${NATIVE_DIR}/licenses" "${STAGE_DIR}/native/"
+  fi
 else
   echo "[WARN] transcribe.dll not found in '${NATIVE_DIR}'. Set WINDY_ASR_NATIVE_DIR to bundle native DLLs."
 fi

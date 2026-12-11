@@ -1,0 +1,67 @@
+name: Release Portable Windows Builds
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach portable ZIPs to (defaults to Cargo.toml version)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Fetch transcribe.cpp native DLLs (Vulkan/CPU & CUDA 12)
+        shell: bash
+        run: |
+          chmod +x scripts/fetch_native.sh scripts/package_portable.sh
+          ./scripts/fetch_native.sh cpu-vulkan ./native-cpu-vulkan
+          ./scripts/fetch_native.sh cuda ./native-cuda
+
+      - name: Package portable ZIPs
+        shell: bash
+        run: |
+          WINDY_ASR_NATIVE_DIR=./native-cpu-vulkan ./scripts/package_portable.sh win64-vulkan-cpu
+          WINDY_ASR_NATIVE_DIR=./native-cuda ./scripts/package_portable.sh win64-cuda12
+
+      - name: Resolve release tag
+        id: release_tag
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            echo "tag=${{ inputs.tag }}" >> "${GITHUB_OUTPUT}"
+          else
+            VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+            echo "tag=v${VERSION}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Upload portable ZIPs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          generate_release_notes: true
+          files: dist/*.zip

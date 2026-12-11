@@ -1,8 +1,9 @@
 use crate::audio::{list_audio_devices, start_audio_capture, AudioDeviceInfo, SPECTRUM_BANDS};
 use crate::cohere_ffi::CohereEngine;
 use crate::config::{
-    cohere_model_download_url, default_models_dir, is_model_available, preset_filename,
-    AppSettings, COHERE_MODEL_PRESETS, SUPPORTED_LANGUAGES, TARGET_LANGUAGES,
+    cohere_model_download_url, default_models_dir, default_native_dir, is_model_available,
+    native_runtime_download_url, preset_filename, AppSettings, COHERE_MODEL_PRESETS,
+    SUPPORTED_LANGUAGES, TARGET_LANGUAGES,
 };
 use crate::filters::TextDeduplicator;
 use crate::i18n::UiLang;
@@ -57,6 +58,16 @@ enum UiEvent {
         model: String,
         result: Result<PathBuf, String>,
     },
+    NativeDownloadProgress {
+        variant: String,
+        downloaded: u64,
+        total: Option<u64>,
+        extracting: bool,
+    },
+    NativeDownloadFinished {
+        variant: String,
+        result: Result<PathBuf, String>,
+    },
     Stopped,
 }
 
@@ -81,6 +92,13 @@ pub struct WindyAsrRsApp {
     download_total: Option<u64>,
     download_error: Option<String>,
     download_cancel: Arc<AtomicBool>,
+
+    downloading_native: Option<String>,
+    native_dl_downloaded: u64,
+    native_dl_total: Option<u64>,
+    native_dl_extracting: bool,
+    native_dl_error: Option<String>,
+    native_dl_cancel: Arc<AtomicBool>,
 
     status_text: String,
     status_kind: StatusKind,
@@ -128,8 +146,8 @@ impl WindyAsrRsApp {
             settings,
             devices,
             ollama_models: vec![
-                "translategemma".to_string(),
                 "translategemma:4b".to_string(),
+                "translategemma".to_string(),
             ],
             ollama_reachable: None,
             show_advanced: true,
@@ -139,6 +157,12 @@ impl WindyAsrRsApp {
             download_total: None,
             download_error: None,
             download_cancel: Arc::new(AtomicBool::new(false)),
+            downloading_native: None,
+            native_dl_downloaded: 0,
+            native_dl_total: None,
+            native_dl_extracting: false,
+            native_dl_error: None,
+            native_dl_cancel: Arc::new(AtomicBool::new(false)),
             status_text: ui_lang.t("Ready", "대기 중").to_string(),
             status_kind: StatusKind::Idle,
             audio_level: 0.0,
@@ -271,6 +295,116 @@ impl WindyAsrRsApp {
                 let _ = std::fs::remove_file(&part_path);
             }
             let _ = tx.send(UiEvent::DownloadFinished { model, result: res });
+        });
+    }
+
+    fn start_native_download(&mut self, variant: &str) {
+        if self.downloading_native.is_some() {
+            return;
+        }
+        let Some(url) = native_runtime_download_url(variant) else {
+            return;
+        };
+
+        let variant_str = variant.to_string();
+        let native_dir = if !self.settings.native_dll_dir.trim().is_empty() {
+            PathBuf::from(self.settings.native_dll_dir.trim())
+        } else {
+            default_native_dir()
+        };
+        let part_path = native_dir.join(format!("transcribe-native-{variant_str}.tar.gz.part"));
+
+        self.downloading_native = Some(variant_str.clone());
+        self.native_dl_downloaded = 0;
+        self.native_dl_total = None;
+        self.native_dl_extracting = false;
+        self.native_dl_error = None;
+        self.native_dl_cancel.store(false, Ordering::SeqCst);
+
+        let cancel = self.native_dl_cancel.clone();
+        let tx = self.ui_tx.clone();
+        let url = url.to_string();
+
+        self.rt.spawn(async move {
+            let res: Result<PathBuf, String> = async {
+                std::fs::create_dir_all(&native_dir)
+                    .map_err(|e| format!("Failed to create native dir: {e}"))?;
+
+                let client = reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(15))
+                    .build()
+                    .map_err(|e| format!("HTTP client error: {e}"))?;
+
+                let mut resp = client
+                    .get(&url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {e}"))?
+                    .error_for_status()
+                    .map_err(|e| format!("HTTP error: {e}"))?;
+
+                let total = resp.content_length();
+                let mut file = std::fs::File::create(&part_path)
+                    .map_err(|e| format!("Cannot create archive file: {e}"))?;
+
+                let mut downloaded: u64 = 0;
+                let mut last_report: u64 = 0;
+                while let Some(chunk) = resp
+                    .chunk()
+                    .await
+                    .map_err(|e| format!("Download interrupted: {e}"))?
+                {
+                    if cancel.load(Ordering::Relaxed) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part_path);
+                        return Err("Cancelled".to_string());
+                    }
+                    use std::io::Write;
+                    file.write_all(&chunk)
+                        .map_err(|e| format!("Write error: {e}"))?;
+                    downloaded += chunk.len() as u64;
+                    if downloaded.saturating_sub(last_report) >= 262_144 {
+                        last_report = downloaded;
+                        let _ = tx.send(UiEvent::NativeDownloadProgress {
+                            variant: variant_str.clone(),
+                            downloaded,
+                            total,
+                            extracting: false,
+                        });
+                    }
+                }
+                drop(file);
+
+                let _ = tx.send(UiEvent::NativeDownloadProgress {
+                    variant: variant_str.clone(),
+                    downloaded,
+                    total,
+                    extracting: true,
+                });
+
+                let archive_path = part_path.clone();
+                let dest_dir = native_dir.clone();
+                tokio::task::spawn_blocking(move || {
+                    extract_tar_gz_strip_one(&archive_path, &dest_dir)
+                })
+                .await
+                .map_err(|e| format!("Extraction task failed: {e}"))??;
+
+                let _ = std::fs::remove_file(&part_path);
+                if !native_dir.join("transcribe.dll").is_file() {
+                    return Err("transcribe.dll not found after extraction".to_string());
+                }
+                Ok(native_dir)
+            }
+            .await;
+
+            if res.is_err() {
+                let _ = std::fs::remove_file(&part_path);
+            }
+            let _ = tx.send(UiEvent::NativeDownloadFinished {
+                variant: variant_str,
+                result: res,
+            });
         });
     }
 
@@ -414,6 +548,47 @@ impl WindyAsrRsApp {
                             if err != "Cancelled" {
                                 error!("Model download failed ({}): {}", model, err);
                                 self.download_error = Some(err);
+                            }
+                        }
+                    }
+                }
+                UiEvent::NativeDownloadProgress {
+                    variant,
+                    downloaded,
+                    total,
+                    extracting,
+                } => {
+                    if self.downloading_native.as_deref() == Some(variant.as_str()) {
+                        self.native_dl_downloaded = downloaded;
+                        self.native_dl_total = total;
+                        self.native_dl_extracting = extracting;
+                    }
+                }
+                UiEvent::NativeDownloadFinished { variant, result } => {
+                    self.downloading_native = None;
+                    self.native_dl_extracting = false;
+                    match result {
+                        Ok(path) => {
+                            info!(
+                                "Installed native runtime ({}) into {}",
+                                variant,
+                                path.display()
+                            );
+                            self.native_dl_error = None;
+                            if variant == "cpu-vulkan" && self.settings.cohere_backend == "cuda" {
+                                self.settings.cohere_backend = "vulkan".to_string();
+                                let _ = self.settings.save();
+                            }
+                            if self.status_kind == StatusKind::Error {
+                                self.status_kind = StatusKind::Idle;
+                                self.status_text =
+                                    self.ui_lang().t("Ready", "대기 중").to_string();
+                            }
+                        }
+                        Err(err) => {
+                            if err != "Cancelled" {
+                                error!("Native runtime download failed ({}): {}", variant, err);
+                                self.native_dl_error = Some(err);
                             }
                         }
                     }
@@ -654,6 +829,148 @@ impl WindyAsrRsApp {
                         });
 
                         ui.add_space(12.0);
+
+                        // 1-a. Native ASR 런타임 (transcribe.dll) 미설치 / 다운로드 진행 카드
+                        let native_missing = self.settings.resolve_native_dir().is_none();
+                        if native_missing || self.downloading_native.is_some() {
+                            egui::Frame::NONE
+                                .fill(Theme::BG_CARD)
+                                .stroke(Stroke::new(1.0_f32, Theme::AMBER_BORDER))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                .show(ui, |ui| {
+                                    ui.set_width(avail_w - 22.0);
+                                    if let Some(ref dl_var) = self.downloading_native.clone() {
+                                        let mb_done =
+                                            self.native_dl_downloaded as f64 / (1024.0 * 1024.0);
+                                        let (frac, text) = if self.native_dl_extracting {
+                                            (
+                                                1.0,
+                                                lang.t(
+                                                    "Extracting native DLLs...",
+                                                    "네이티브 DLL 압축 해제 중...",
+                                                )
+                                                .to_string(),
+                                            )
+                                        } else if let Some(tot) = self.native_dl_total {
+                                            let mb_tot = tot as f64 / (1024.0 * 1024.0);
+                                            let f = (self.native_dl_downloaded as f32
+                                                / tot.max(1) as f32)
+                                                .clamp(0.0, 1.0);
+                                            (
+                                                f,
+                                                format!(
+                                                    "{}: {mb_done:.1} / {mb_tot:.1} MB ({:.0}%)",
+                                                    lang.t("Downloading", "다운로드 중"),
+                                                    f * 100.0
+                                                ),
+                                            )
+                                        } else {
+                                            (
+                                                0.0,
+                                                format!(
+                                                    "{}: {mb_done:.1} MB",
+                                                    lang.t("Downloading", "다운로드 중")
+                                                ),
+                                            )
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "transcribe.dll ({dl_var})"
+                                            ))
+                                            .size(11.5)
+                                            .strong()
+                                            .color(Theme::TEXT_PRIMARY),
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::ProgressBar::new(frac)
+                                                .desired_height(6.0)
+                                                .fill(Theme::TEAL),
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(text)
+                                                    .size(10.5)
+                                                    .color(Theme::TEXT_SECONDARY),
+                                            );
+                                            if !self.native_dl_extracting {
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        if ui
+                                                            .small_button(lang.t("Cancel", "취소"))
+                                                            .clicked()
+                                                        {
+                                                            self.native_dl_cancel
+                                                                .store(true, Ordering::SeqCst);
+                                                        }
+                                                    },
+                                                );
+                                            }
+                                        });
+                                    } else {
+                                        ui.label(
+                                            egui::RichText::new(lang.t(
+                                                "Native ASR runtime (transcribe.dll) missing",
+                                                "네이티브 ASR 런타임(transcribe.dll) 미설치",
+                                            ))
+                                            .size(11.5)
+                                            .strong()
+                                            .color(Theme::AMBER),
+                                        );
+                                        ui.add_space(4.0);
+                                        let half_w = ((avail_w - 28.0) / 2.0).max(80.0);
+                                        ui.horizontal(|ui| {
+                                            let vk_btn = egui::Button::new(
+                                                egui::RichText::new(lang.t(
+                                                    "⬇ Vulkan / CPU",
+                                                    "⬇ Vulkan / CPU",
+                                                ))
+                                                .size(11.0)
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                            )
+                                            .fill(Theme::BLUE_BG)
+                                            .stroke(Stroke::new(1.0_f32, Theme::BLUE_BORDER))
+                                            .corner_radius(CornerRadius::same(6))
+                                            .min_size(Vec2::new(half_w, 28.0));
+                                            if ui.add(vk_btn).clicked() {
+                                                self.start_native_download("cpu-vulkan");
+                                            }
+
+                                            let cu_btn = egui::Button::new(
+                                                egui::RichText::new(lang.t(
+                                                    "⬇ CUDA 12",
+                                                    "⬇ CUDA 12",
+                                                ))
+                                                .size(11.0)
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                            )
+                                            .fill(Theme::BG_INPUT)
+                                            .stroke(Stroke::new(1.0_f32, Theme::BORDER))
+                                            .corner_radius(CornerRadius::same(6))
+                                            .min_size(Vec2::new(half_w, 28.0));
+                                            if ui.add(cu_btn).clicked() {
+                                                self.start_native_download("cuda");
+                                            }
+                                        });
+                                        if let Some(ref err) = self.native_dl_error {
+                                            ui.add_space(3.0);
+                                            ui.label(
+                                                egui::RichText::new(err)
+                                                    .size(10.5)
+                                                    .color(Theme::RED_TEXT),
+                                            );
+                                        }
+                                    }
+                                });
+                            ui.add_space(8.0);
+                        }
 
                         // 1-b. 선택된 Cohere 모델 미설치 / 다운로드 진행 카드
                         let selected_model = self.settings.cohere_model.clone();
@@ -1896,4 +2213,50 @@ fn configure_cjk_fonts(ctx: &egui::Context) {
     }
 
     ctx.set_fonts(fonts);
+}
+
+fn extract_tar_gz_strip_one(
+    archive_path: &std::path::Path,
+    dest_dir: &std::path::Path,
+) -> Result<(), String> {
+    let file = std::fs::File::open(archive_path)
+        .map_err(|e| format!("Failed to open downloaded archive: {e}"))?;
+    let gz = flate2::read::GzDecoder::new(file);
+    let mut archive = tar::Archive::new(gz);
+    let entries = archive
+        .entries()
+        .map_err(|e| format!("Failed to read tar archive: {e}"))?;
+
+    for entry_res in entries {
+        let mut entry = entry_res.map_err(|e| format!("Corrupt tar entry: {e}"))?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let raw_path = entry
+            .path()
+            .map_err(|e| format!("Invalid tar entry path: {e}"))?;
+        let mut components = raw_path.components();
+        // Strip top-level archive directory (e.g. transcribe-native-windows-x86_64-...)
+        let _ = components.next();
+        let mut rel = PathBuf::new();
+        for comp in components {
+            match comp {
+                std::path::Component::Normal(part) => rel.push(part),
+                _ => return Err(format!("Unsafe archive entry path: {}", raw_path.display())),
+            }
+        }
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let out_path = dest_dir.join(&rel);
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create dir {}: {e}", parent.display()))?;
+        }
+        let mut out_file = std::fs::File::create(&out_path)
+            .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
+        std::io::copy(&mut entry, &mut out_file)
+            .map_err(|e| format!("Failed to extract {}: {e}", out_path.display()))?;
+    }
+    Ok(())
 }

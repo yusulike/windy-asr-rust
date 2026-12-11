@@ -34,7 +34,7 @@
 - **Local Translation (`Ollama`)**: Translates recognized utterances via a local Ollama server (`http://127.0.0.1:11434`) with configurable model, context window size, and tone (`as_is`, `polite`, `informal`).
 - **Floating Subtitle Overlay**: Dedicated transparent overlay viewport with optional click-through mode and auto-hide timer.
 - **Synchronized Session Recording**: Simultaneously streams audio to `.wav`, dialogue-formatted transcript to `.txt`, and time-split subtitles to `.srt`.
-- **One-Click Model Download**: Automatically detects missing Cohere GGUF models and lets you download them from Hugging Face directly inside the app with a live progress bar.
+- **One-Click Runtime & Model Download**: Automatically detects missing `transcribe.dll` runtime (Vulkan/CPU or CUDA 12) and Cohere GGUF models, letting you download both directly inside the app with a live progress bar.
 - **Bilingual UI (English / Korean)**: Automatically detects the Windows UI language (Korean on Korean Windows, English on all other locales) with a one-click `EN`/`KO` toggle in the header.
 - **CLI WAV Benchmark**: Built-in `--bench-wav` mode to measure model load time, VAD segmentation, and real-time factor (RTF).
 
@@ -44,14 +44,16 @@
 
 1. **Rust Toolchain** (1.80+ recommended, edition 2021)
 2. **Native ASR Runtime (`transcribe.dll`)**:
-   - Place `transcribe.dll` (and its backend DLLs, e.g. CUDA/Vulkan runtime) into `./native/` (or next to the built executable), **or** set the `WINDY_ASR_NATIVE_DIR` environment variable, **or** configure `native_dll_dir` in the app UI / `settings_rs.json`.
+   - **Easiest**: Launch the app and click **⬇ Vulkan / CPU** or **⬇ CUDA 12** in the sidebar to download the official `transcribe.cpp` runtime into `./native/` automatically.
+   - **CLI script**: Run `./scripts/fetch_native.ps1` (Vulkan/CPU) or `./scripts/fetch_native.ps1 -Variant cuda` (NVIDIA CUDA 12) before launching.
+   - Or manually place `transcribe.dll` into `./native/`, set `WINDY_ASR_NATIVE_DIR`, or configure `native_dll_dir` in the app UI / `settings_rs.json`.
 3. **ONNX Runtime (`onnxruntime.dll`, recommended for Silero VAD v5)**:
    - Place `onnxruntime.dll` into `./native/` or `./`, **or** set `ORT_DYLIB_PATH` / `WINDY_ASR_ORT_DLL`.
    - If omitted, Windy ASR automatically falls back to the built-in Energy + ZCR VAD.
 4. **Cohere Transcribe 2.0 GGUF Model**:
    - Place your `.gguf` model file (e.g. `cohere-transcribe-2.0-nano-Q8_0.gguf`) into `./models/`, **or** set `WINDY_ASR_MODELS_DIR`, **or** specify `cohere_model_path` in the UI.
 5. **Ollama (Optional, for Translation)**:
-   - Install and run [Ollama](https://ollama.com/) locally (default: `http://127.0.0.1:11434`) and pull a translation model (e.g. `ollama pull translategemma`).
+   - Install and run [Ollama](https://ollama.com/) locally (default: `http://127.0.0.1:11434`) and pull a translation model (e.g. `ollama pull translategemma:4b`).
 
 ---
 
@@ -61,6 +63,10 @@
 # Clone the repository
 git clone https://github.com/yusulike/windy-asr-rust.git
 cd windy-asr-rust
+
+# (Optional) Pre-fetch native ASR DLLs (or download them inside the app UI)
+./scripts/fetch_native.ps1             # Vulkan / CPU (recommended)
+# ./scripts/fetch_native.ps1 -Variant cuda  # NVIDIA CUDA 12
 
 # Build and run in release mode
 cargo run --release

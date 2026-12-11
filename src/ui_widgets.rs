@@ -34,6 +34,9 @@ impl Theme {
     pub const RED_TEXT: Color32 = Color32::from_rgb(248, 113, 113);
     pub const RED_BG: Color32 = Color32::from_rgb(56, 24, 29);
     pub const RED_BORDER: Color32 = Color32::from_rgb(120, 46, 54);
+
+    pub const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
+    pub const AMBER_BORDER: Color32 = Color32::from_rgb(138, 98, 28);
 }
 
 /// 앱 전역 다크 테마 Visuals / Spacing 적용

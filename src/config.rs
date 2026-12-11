@@ -12,13 +12,13 @@ pub const COHERE_MODEL_PRESETS: &[(&str, &str)] = &[
 pub fn cohere_model_download_url(preset_name: &str) -> Option<&'static str> {
     match preset_name.trim() {
         "cohere-2.0-nano-Q8_0" => Some(
-            "https://huggingface.co/ArifiLabs/Cohere-Transcribe-2.0-Nano-GGUF/resolve/main/cohere-transcribe-2.0-nano-q8_0.gguf",
+            "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/cohere-transcribe-2.0-nano-Q8_0.gguf",
         ),
         "cohere-2.0-Q4_K_M" => Some(
-            "https://huggingface.co/devopsfortunato/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2.0-Q4_K_M.gguf",
+            "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q4_K_M.gguf",
         ),
         "cohere-2.0-Q8_0" => Some(
-            "https://huggingface.co/devopsfortunato/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2.0-Q8_0.gguf",
+            "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q8_0.gguf",
         ),
         _ => None,
     }
@@ -32,6 +32,35 @@ pub fn default_models_dir() -> PathBuf {
         }
     }
     PathBuf::from("./models")
+}
+
+pub const NATIVE_RUNTIME_VERSION: &str = "0.6.0";
+
+pub fn native_runtime_download_url(variant: &str) -> Option<&'static str> {
+    match variant.trim() {
+        "cpu-vulkan" => Some(
+            "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz",
+        ),
+        "cuda" => Some(
+            "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz",
+        ),
+        _ => None,
+    }
+}
+
+pub fn default_native_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("WINDY_ASR_NATIVE_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            return parent.join("native");
+        }
+    }
+    PathBuf::from("./native")
 }
 
 pub fn preset_filename(preset_name: &str) -> Option<&'static str> {
@@ -108,7 +137,7 @@ impl Default for AppSettings {
             target_language: "ko".to_string(),
             translation_enabled: false,
             ollama_url: "http://127.0.0.1:11434".to_string(),
-            ollama_model: "translategemma".to_string(),
+            ollama_model: "translategemma:4b".to_string(),
             translation_tone: "as_is".to_string(),
             translation_context_history_size: 2,
             input_device: String::new(),

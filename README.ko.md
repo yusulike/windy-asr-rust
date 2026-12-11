@@ -34,7 +34,7 @@
 - **실시간 로컬 번역 (`Ollama`)**: 로컬 Ollama 서버(`http://127.0.0.1:11434`)와 연동해 문맥 히스토리 유지 및 말투(`as_is`, `polite`, `informal`) 옵션을 지원합니다.
 - **플로팅 자막 오버레이**: 반투명 독립 오버레이 뷰포트, 클릭 투과(Click-through), 자동 숨김 타이머 지원.
 - **세션 동시 녹음**: 오디오(`.wav`), 화자 턴 개행을 유지한 대본(`.txt`), 발화 시간에 맞춰 분할된 자막(`.srt`)을 동시에 기록합니다.
-- **앱 내 원클릭 모델 다운로드**: 로컬에 Cohere GGUF 모델이 없으면 앱 화면에서 바로 다운로드 버튼과 실시간 진행률 바로 Hugging Face에서 자동 다운로드할 수 있습니다.
+- **앱 내 원클릭 런타임 및 모델 다운로드**: 로컬에 `transcribe.dll`(Vulkan/CPU 또는 CUDA 12)이나 Cohere GGUF 모델이 없으면 앱 화면에서 버튼 한 번으로 실시간 진행률 바와 함께 자동 다운로드·설치할 수 있습니다.
 - **한/영 UI 자동 지원**: Windows 시스템 언어를 자동 감지하여 한글 Windows에서는 한국어, 그 외 환경에서는 영어로 표시하며 헤더의 `EN`/`KO` 버튼으로 즉시 전환할 수 있습니다.
 - **WAV 벤치마크 CLI**: `--bench-wav` 모드로 모델 로드 시간, VAD 세그먼트 수, RTF(Real-Time Factor)를 측정할 수 있습니다.
 
@@ -44,14 +44,16 @@
 
 1. **Rust 툴체인** (1.80 이상 권장, edition 2021)
 2. **네이티브 ASR 런타임 (`transcribe.dll`)**:
-   - `transcribe.dll`(및 CUDA/Vulkan 등 백엔드 DLL)을 `./native/` 또는 실행 파일과 같은 폴더에 배치하거나, 환경 변수 `WINDY_ASR_NATIVE_DIR`을 지정하거나, 앱 UI / `settings_rs.json`의 `native_dll_dir`에 경로를 입력합니다.
+   - **가장 쉬운 방법**: 앱 실행 후 사이드바의 **⬇ Vulkan / CPU** 또는 **⬇ CUDA 12** 버튼을 클릭하면 공식 `transcribe.cpp` 런타임이 `./native/`에 자동 다운로드·설치됩니다.
+   - **CLI 스크립트**: `./scripts/fetch_native.ps1` (Vulkan/CPU) 또는 `./scripts/fetch_native.ps1 -Variant cuda` (NVIDIA CUDA 12) 실행.
+   - 또는 `transcribe.dll`을 `./native/`에 직접 배치하거나 `WINDY_ASR_NATIVE_DIR` 환경 변수 / `settings_rs.json`의 `native_dll_dir`을 지정합니다.
 3. **ONNX Runtime (`onnxruntime.dll`, Silero VAD v5 사용 시 권장)**:
    - `onnxruntime.dll`을 `./native/` 또는 `./`에 배치하거나 `ORT_DYLIB_PATH` / `WINDY_ASR_ORT_DLL` 환경 변수를 지정합니다.
    - 파일이 없어도 내장 에너지+ZCR VAD로 정상 동작합니다.
 4. **Cohere Transcribe 2.0 GGUF 모델**:
    - `.gguf` 모델 파일(예: `cohere-transcribe-2.0-nano-Q8_0.gguf`)을 `./models/` 폴더에 배치하거나, `WINDY_ASR_MODELS_DIR` 환경 변수 또는 UI의 모델 경로를 지정합니다.
 5. **Ollama (번역 기능 사용 시 선택)**:
-   - [Ollama](https://ollama.com/)를 로컬(`http://127.0.0.1:11434`)에 실행하고 번역 모델(예: `ollama pull translategemma`)을 준비합니다.
+   - [Ollama](https://ollama.com/)를 로컬(`http://127.0.0.1:11434`)에 실행하고 번역 모델(예: `ollama pull translategemma:4b`)을 준비합니다.
 
 ---
 
@@ -61,6 +63,10 @@
 # 저장소 클론
 git clone https://github.com/yusulike/windy-asr-rust.git
 cd windy-asr-rust
+
+# (선택) 네이티브 ASR DLL 미리 받기 (앱 실행 후 UI에서도 원클릭 다운로드 가능)
+./scripts/fetch_native.ps1             # Vulkan / CPU (권장)
+# ./scripts/fetch_native.ps1 -Variant cuda  # NVIDIA CUDA 12
 
 # 릴리스 빌드 및 실행
 cargo run --release
