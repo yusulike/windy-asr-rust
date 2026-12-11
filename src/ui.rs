@@ -455,7 +455,7 @@ impl WindyAsrRsApp {
 
                     pill_badge(
                         ui,
-                        "v2.0 • Cohere Transcribe 2.0 + Ollama",
+                        concat!("v", env!("CARGO_PKG_VERSION"), " • Cohere Transcribe 2.0 + Ollama"),
                         Theme::BG_CARD,
                         Theme::BORDER,
                         Theme::TEXT_SECONDARY,

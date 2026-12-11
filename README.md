@@ -1,6 +1,7 @@
 # Windy ASR (Rust)
 
 <p>
+  <a href="https://github.com/yusulike/windy-asr-rust/releases"><img src="https://img.shields.io/badge/Version-v0.1.0-1ac2b3" alt="Version: v0.1.0" height="20" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" height="20" /></a>
   <img src="https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white" alt="Rust 2021" height="20" />
   <img src="https://img.shields.io/badge/Platform-Windows-0078D6" alt="Platform: Windows" height="20" />
