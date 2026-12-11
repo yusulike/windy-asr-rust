@@ -1,10 +1,12 @@
 # Windy ASR (Rust)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white)
-![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white)
-![ASR](https://img.shields.io/badge/ASR-Cohere%20Transcribe%202.0-1ac2b3)
-![Translation](https://img.shields.io/badge/Translation-Ollama-111111?logo=ollama&logoColor=white)
+<p>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" height="20" /></a>
+  <img src="https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white" alt="Rust 2021" height="20" />
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D6" alt="Platform: Windows" height="20" />
+  <img src="https://img.shields.io/badge/ASR-Cohere%20Transcribe%202.0-1ac2b3" alt="ASR: Cohere Transcribe 2.0" height="20" />
+  <img src="https://img.shields.io/badge/Translation-Ollama-111111?logo=ollama&logoColor=white" alt="Translation: Ollama" height="20" />
+</p>
 
 > **Windows용 실시간 로컬 음성 인식(ASR) 및 실시간 번역 데스크톱 앱**
 
