@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows-0078D6" alt="Platform: Windows" height="20" />
   <img src="https://img.shields.io/badge/ASR-Cohere%20Transcribe%202.0-1ac2b3" alt="ASR: Cohere Transcribe 2.0" height="20" />
   <img src="https://img.shields.io/badge/Translation-Ollama-111111?logo=ollama&logoColor=white" alt="Translation: Ollama" height="20" />
-  <a href="https://youtu.be/KavFvW6RacE"><img src="https://img.shields.io/badge/YouTube-Demo%20Video-FF0000?logo=youtube&logoColor=white" alt="Watch Demo on YouTube" height="20" /></a>
+  <a href="https://youtu.be/GhOZ5OPtIqI"><img src="https://img.shields.io/badge/YouTube-Demo%20Video-FF0000?logo=youtube&logoColor=white" alt="Watch Demo on YouTube" height="20" /></a>
 </p>
 
 > **Real-time Local Speech-to-Text (ASR) & Live Translation Desktop App for Windows**
@@ -16,9 +16,9 @@
 
 **Windy ASR (Rust)** captures your microphone or system audio (WASAPI loopback) and performs **low-latency local Speech-to-Text (Cohere Transcribe 2.0)** and **real-time local translation (Ollama)** — complete with a floating subtitle overlay and synchronized `.wav` / `.txt` / `.srt` session recording.
 
-[![Windy ASR (Rust) — Watch Demo on YouTube](./assets/screenshot_en.png)](https://youtu.be/KavFvW6RacE)
+[![Windy ASR (Rust) — Watch Demo on YouTube](./assets/screenshot_en.png)](https://youtu.be/GhOZ5OPtIqI)
 
-▶ **[Watch Demo Video on YouTube](https://youtu.be/KavFvW6RacE)** — 100% Local Real-Time ASR, Translation & Floating Overlay
+▶ **[Watch Demo Video on YouTube](https://youtu.be/GhOZ5OPtIqI)** — 100% Local Real-Time ASR, Translation & Floating Overlay
 
 <details>
 <summary>Korean UI Preview (automatically selected on Korean Windows)</summary>
