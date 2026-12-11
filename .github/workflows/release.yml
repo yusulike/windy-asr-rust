@@ -40,11 +40,12 @@ jobs:
           ./scripts/fetch_native.sh cpu-vulkan ./native-cpu-vulkan
           ./scripts/fetch_native.sh cuda ./native-cuda
 
-      - name: Package portable ZIPs
+      - name: Package portable ZIPs (min + full Vulkan/CPU + full CUDA 12)
         shell: bash
         run: |
-          WINDY_ASR_NATIVE_DIR=./native-cpu-vulkan ./scripts/package_portable.sh win64-vulkan-cpu
-          WINDY_ASR_NATIVE_DIR=./native-cuda ./scripts/package_portable.sh win64-cuda12
+          SKIP_BUILD=1 BUNDLE_NATIVE=0 ./scripts/package_portable.sh win64-min
+          SKIP_BUILD=1 WINDY_ASR_NATIVE_DIR=./native-cpu-vulkan ./scripts/package_portable.sh win64-full-vulkan-cpu
+          SKIP_BUILD=1 WINDY_ASR_NATIVE_DIR=./native-cuda ./scripts/package_portable.sh win64-full-cuda12
 
       - name: Resolve release tag
         id: release_tag

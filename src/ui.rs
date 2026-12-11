@@ -3,7 +3,7 @@ use crate::cohere_ffi::CohereEngine;
 use crate::config::{
     cohere_model_download_url, default_models_dir, default_native_dir, is_model_available,
     native_runtime_download_url, preset_filename, AppSettings, COHERE_MODEL_PRESETS,
-    SUPPORTED_LANGUAGES, TARGET_LANGUAGES,
+    ONNXRUNTIME_WIN_X64_URL, SUPPORTED_LANGUAGES, TARGET_LANGUAGES,
 };
 use crate::filters::TextDeduplicator;
 use crate::i18n::UiLang;
@@ -13,7 +13,7 @@ use crate::ui_widgets::{
     apply_dark_theme, audio_waveform_card, icon_square_button, outline_button, pill_badge,
     teal_slider, toggle_switch, Theme,
 };
-use crate::vad::VadSegmenter;
+use crate::vad::{resolve_onnxruntime_dll, VadSegmenter};
 
 use chrono::Local;
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
@@ -302,8 +302,14 @@ impl WindyAsrRsApp {
         if self.downloading_native.is_some() {
             return;
         }
-        let Some(url) = native_runtime_download_url(variant) else {
-            return;
+        let is_ort_only = variant == "onnxruntime";
+        let transcribe_url = if is_ort_only {
+            None
+        } else {
+            let Some(u) = native_runtime_download_url(variant) else {
+                return;
+            };
+            Some(u.to_string())
         };
 
         let variant_str = variant.to_string();
@@ -313,6 +319,7 @@ impl WindyAsrRsApp {
             default_native_dir()
         };
         let part_path = native_dir.join(format!("transcribe-native-{variant_str}.tar.gz.part"));
+        let ort_part_path = native_dir.join("onnxruntime-win-x64.zip.part");
 
         self.downloading_native = Some(variant_str.clone());
         self.native_dl_downloaded = 0;
@@ -323,7 +330,6 @@ impl WindyAsrRsApp {
 
         let cancel = self.native_dl_cancel.clone();
         let tx = self.ui_tx.clone();
-        let url = url.to_string();
 
         self.rt.spawn(async move {
             let res: Result<PathBuf, String> = async {
@@ -335,71 +341,75 @@ impl WindyAsrRsApp {
                     .build()
                     .map_err(|e| format!("HTTP client error: {e}"))?;
 
-                let mut resp = client
-                    .get(&url)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {e}"))?
-                    .error_for_status()
-                    .map_err(|e| format!("HTTP error: {e}"))?;
+                if let Some(url) = transcribe_url {
+                    download_stream_to_file(
+                        &client,
+                        &url,
+                        &part_path,
+                        &cancel,
+                        &tx,
+                        &variant_str,
+                    )
+                    .await?;
 
-                let total = resp.content_length();
-                let mut file = std::fs::File::create(&part_path)
-                    .map_err(|e| format!("Cannot create archive file: {e}"))?;
+                    let _ = tx.send(UiEvent::NativeDownloadProgress {
+                        variant: variant_str.clone(),
+                        downloaded: 0,
+                        total: None,
+                        extracting: true,
+                    });
 
-                let mut downloaded: u64 = 0;
-                let mut last_report: u64 = 0;
-                while let Some(chunk) = resp
-                    .chunk()
+                    let archive_path = part_path.clone();
+                    let dest_dir = native_dir.clone();
+                    tokio::task::spawn_blocking(move || {
+                        extract_tar_gz_strip_one(&archive_path, &dest_dir)
+                    })
                     .await
-                    .map_err(|e| format!("Download interrupted: {e}"))?
-                {
-                    if cancel.load(Ordering::Relaxed) {
-                        drop(file);
-                        let _ = std::fs::remove_file(&part_path);
-                        return Err("Cancelled".to_string());
-                    }
-                    use std::io::Write;
-                    file.write_all(&chunk)
-                        .map_err(|e| format!("Write error: {e}"))?;
-                    downloaded += chunk.len() as u64;
-                    if downloaded.saturating_sub(last_report) >= 262_144 {
-                        last_report = downloaded;
-                        let _ = tx.send(UiEvent::NativeDownloadProgress {
-                            variant: variant_str.clone(),
-                            downloaded,
-                            total,
-                            extracting: false,
-                        });
+                    .map_err(|e| format!("Extraction task failed: {e}"))??;
+
+                    let _ = std::fs::remove_file(&part_path);
+                    if !native_dir.join("transcribe.dll").is_file() {
+                        return Err("transcribe.dll not found after extraction".to_string());
                     }
                 }
-                drop(file);
 
-                let _ = tx.send(UiEvent::NativeDownloadProgress {
-                    variant: variant_str.clone(),
-                    downloaded,
-                    total,
-                    extracting: true,
-                });
+                // Also install onnxruntime.dll for Silero VAD v5 if missing
+                if is_ort_only || !native_dir.join("onnxruntime.dll").is_file() {
+                    download_stream_to_file(
+                        &client,
+                        ONNXRUNTIME_WIN_X64_URL,
+                        &ort_part_path,
+                        &cancel,
+                        &tx,
+                        &variant_str,
+                    )
+                    .await?;
 
-                let archive_path = part_path.clone();
-                let dest_dir = native_dir.clone();
-                tokio::task::spawn_blocking(move || {
-                    extract_tar_gz_strip_one(&archive_path, &dest_dir)
-                })
-                .await
-                .map_err(|e| format!("Extraction task failed: {e}"))??;
+                    let _ = tx.send(UiEvent::NativeDownloadProgress {
+                        variant: variant_str.clone(),
+                        downloaded: 0,
+                        total: None,
+                        extracting: true,
+                    });
 
-                let _ = std::fs::remove_file(&part_path);
-                if !native_dir.join("transcribe.dll").is_file() {
-                    return Err("transcribe.dll not found after extraction".to_string());
+                    let zip_path = ort_part_path.clone();
+                    let dest_dir = native_dir.clone();
+                    tokio::task::spawn_blocking(move || {
+                        extract_onnxruntime_from_zip(&zip_path, &dest_dir)
+                    })
+                    .await
+                    .map_err(|e| format!("ONNX Runtime extraction failed: {e}"))??;
+
+                    let _ = std::fs::remove_file(&ort_part_path);
                 }
+
                 Ok(native_dir)
             }
             .await;
 
             if res.is_err() {
                 let _ = std::fs::remove_file(&part_path);
+                let _ = std::fs::remove_file(&ort_part_path);
             }
             let _ = tx.send(UiEvent::NativeDownloadFinished {
                 variant: variant_str,
@@ -622,7 +632,7 @@ impl WindyAsrRsApp {
                     ui.spacing_mut().item_spacing.x = 10.0;
 
                     ui.label(
-                        egui::RichText::new("Windy ASR (Rust)")
+                        egui::RichText::new("Windy ASR")
                             .size(18.0)
                             .strong()
                             .color(Theme::TEXT_PRIMARY),
@@ -830,9 +840,10 @@ impl WindyAsrRsApp {
 
                         ui.add_space(12.0);
 
-                        // 1-a. Native ASR 런타임 (transcribe.dll) 미설치 / 다운로드 진행 카드
+                        // 1-a. Native ASR 런타임 (transcribe.dll + onnxruntime.dll) 미설치 / 다운로드 진행 카드
                         let native_missing = self.settings.resolve_native_dir().is_none();
-                        if native_missing || self.downloading_native.is_some() {
+                        let ort_missing = resolve_onnxruntime_dll().is_none();
+                        if native_missing || ort_missing || self.downloading_native.is_some() {
                             egui::Frame::NONE
                                 .fill(Theme::BG_CARD)
                                 .stroke(Stroke::new(1.0_f32, Theme::AMBER_BORDER))
@@ -912,11 +923,11 @@ impl WindyAsrRsApp {
                                                 );
                                             }
                                         });
-                                    } else {
+                                    } else if native_missing {
                                         ui.label(
                                             egui::RichText::new(lang.t(
-                                                "Native ASR runtime (transcribe.dll) missing",
-                                                "네이티브 ASR 런타임(transcribe.dll) 미설치",
+                                                "Native ASR runtime missing",
+                                                "네이티브 ASR 런타임 미설치",
                                             ))
                                             .size(11.5)
                                             .strong()
@@ -944,21 +955,56 @@ impl WindyAsrRsApp {
 
                                             let cu_btn = egui::Button::new(
                                                 egui::RichText::new(lang.t(
-                                                    "⬇ CUDA 12",
-                                                    "⬇ CUDA 12",
+                                                    "⬇ CUDA",
+                                                    "⬇ CUDA",
                                                 ))
                                                 .size(11.0)
                                                 .strong()
                                                 .color(Color32::WHITE),
                                             )
-                                            .fill(Theme::BG_INPUT)
-                                            .stroke(Stroke::new(1.0_f32, Theme::BORDER))
+                                            .fill(Theme::BLUE_BG)
+                                            .stroke(Stroke::new(1.0_f32, Theme::BLUE_BORDER))
                                             .corner_radius(CornerRadius::same(6))
                                             .min_size(Vec2::new(half_w, 28.0));
                                             if ui.add(cu_btn).clicked() {
                                                 self.start_native_download("cuda");
                                             }
                                         });
+                                        if let Some(ref err) = self.native_dl_error {
+                                            ui.add_space(3.0);
+                                            ui.label(
+                                                egui::RichText::new(err)
+                                                    .size(10.5)
+                                                    .color(Theme::RED_TEXT),
+                                            );
+                                        }
+                                    } else if ort_missing {
+                                        ui.label(
+                                            egui::RichText::new(lang.t(
+                                                "Silero VAD runtime (onnxruntime.dll) missing",
+                                                "Silero VAD 런타임(onnxruntime.dll) 미설치",
+                                            ))
+                                            .size(11.5)
+                                            .strong()
+                                            .color(Theme::AMBER),
+                                        );
+                                        ui.add_space(4.0);
+                                        let ort_btn = egui::Button::new(
+                                            egui::RichText::new(lang.t(
+                                                "⬇ Download onnxruntime.dll (~10 MB)",
+                                                "⬇ onnxruntime.dll 다운로드 (~10 MB)",
+                                            ))
+                                            .size(11.0)
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                        )
+                                        .fill(Theme::BLUE_BG)
+                                        .stroke(Stroke::new(1.0_f32, Theme::BLUE_BORDER))
+                                        .corner_radius(CornerRadius::same(6))
+                                        .min_size(Vec2::new(avail_w - 22.0, 28.0));
+                                        if ui.add(ort_btn).clicked() {
+                                            self.start_native_download("onnxruntime");
+                                        }
                                         if let Some(ref err) = self.native_dl_error {
                                             ui.add_space(3.0);
                                             ui.label(
@@ -2257,6 +2303,85 @@ fn extract_tar_gz_strip_one(
             .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
         std::io::copy(&mut entry, &mut out_file)
             .map_err(|e| format!("Failed to extract {}: {e}", out_path.display()))?;
+    }
+    Ok(())
+}
+
+async fn download_stream_to_file(
+    client: &reqwest::Client,
+    url: &str,
+    part_path: &std::path::Path,
+    cancel: &Arc<AtomicBool>,
+    tx: &Sender<UiEvent>,
+    variant: &str,
+) -> Result<(), String> {
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Request failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("HTTP error: {e}"))?;
+
+    let total = resp.content_length();
+    let mut file = std::fs::File::create(part_path)
+        .map_err(|e| format!("Cannot create archive file: {e}"))?;
+
+    let mut downloaded: u64 = 0;
+    let mut last_report: u64 = 0;
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Download interrupted: {e}"))?
+    {
+        if cancel.load(Ordering::Relaxed) {
+            drop(file);
+            let _ = std::fs::remove_file(part_path);
+            return Err("Cancelled".to_string());
+        }
+        use std::io::Write;
+        file.write_all(&chunk)
+            .map_err(|e| format!("Write error: {e}"))?;
+        downloaded += chunk.len() as u64;
+        if downloaded.saturating_sub(last_report) >= 262_144 {
+            last_report = downloaded;
+            let _ = tx.send(UiEvent::NativeDownloadProgress {
+                variant: variant.to_string(),
+                downloaded,
+                total,
+                extracting: false,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn extract_onnxruntime_from_zip(
+    zip_path: &std::path::Path,
+    dest_dir: &std::path::Path,
+) -> Result<(), String> {
+    let file = std::fs::File::open(zip_path)
+        .map_err(|e| format!("Failed to open ONNX Runtime zip: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("Invalid ONNX Runtime zip: {e}"))?;
+    let mut found_dll = false;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Corrupt zip entry: {e}"))?;
+        let name = entry.name().replace('\\', "/");
+        if name.ends_with("/lib/onnxruntime.dll") || name == "onnxruntime.dll" {
+            let out_path = dest_dir.join("onnxruntime.dll");
+            let mut out_file = std::fs::File::create(&out_path)
+                .map_err(|e| format!("Failed to create onnxruntime.dll: {e}"))?;
+            std::io::copy(&mut entry, &mut out_file)
+                .map_err(|e| format!("Failed to extract onnxruntime.dll: {e}"))?;
+            found_dll = true;
+            break;
+        }
+    }
+    if !found_dll {
+        return Err("onnxruntime.dll not found inside downloaded archive".to_string());
     }
     Ok(())
 }

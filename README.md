@@ -1,4 +1,4 @@
-# Windy ASR (Rust)
+# Windy ASR
 
 <p>
   <a href="https://github.com/yusulike/windy-asr-rust/releases"><img src="https://img.shields.io/badge/Version-v0.1.0-1ac2b3" alt="Version: v0.1.0" height="20" /></a>
@@ -14,16 +14,16 @@
 
 [한국어 문서 (README.ko.md)](./README.ko.md)
 
-**Windy ASR (Rust)** captures your microphone or system audio (WASAPI loopback) and performs **low-latency local Speech-to-Text (Cohere Transcribe 2.0)** and **real-time local translation (Ollama)** — complete with a floating subtitle overlay and synchronized `.wav` / `.txt` / `.srt` session recording.
+**Windy ASR** captures your microphone or system audio (WASAPI loopback) and performs **low-latency local Speech-to-Text (Cohere Transcribe 2.0)** and **real-time local translation (Ollama)** — complete with a floating subtitle overlay and synchronized `.wav` / `.txt` / `.srt` session recording.
 
-[![Windy ASR (Rust) — Watch Demo on YouTube](./assets/screenshot_en.png)](https://youtu.be/GhOZ5OPtIqI)
+[![Windy ASR — Watch Demo on YouTube](./assets/screenshot_en.png)](https://youtu.be/GhOZ5OPtIqI)
 
 ▶ **[Watch Demo Video on YouTube](https://youtu.be/GhOZ5OPtIqI)** — 100% Local Real-Time ASR, Translation & Floating Overlay
 
 <details>
 <summary>Korean UI Preview (automatically selected on Korean Windows)</summary>
 
-![Windy ASR (Rust) — Korean UI](./assets/screenshot_ko.png)
+![Windy ASR — Korean UI](./assets/screenshot_ko.png)
 
 </details>
 
@@ -50,8 +50,8 @@
    - **Easiest**: Launch the app and click **⬇ Vulkan / CPU** or **⬇ CUDA 12** in the sidebar to download the official `transcribe.cpp` runtime into `./native/` automatically.
    - **CLI script**: Run `./scripts/fetch_native.ps1` (Vulkan/CPU) or `./scripts/fetch_native.ps1 -Variant cuda` (NVIDIA CUDA 12) before launching.
    - Or manually place `transcribe.dll` into `./native/`, set `WINDY_ASR_NATIVE_DIR`, or configure `native_dll_dir` in the app UI / `settings_rs.json`.
-3. **ONNX Runtime (`onnxruntime.dll`, recommended for Silero VAD v5)**:
-   - Place `onnxruntime.dll` into `./native/` or `./`, **or** set `ORT_DYLIB_PATH` / `WINDY_ASR_ORT_DLL`.
+3. **ONNX Runtime (`onnxruntime.dll`, for Silero VAD v5)**:
+   - Automatically installed alongside `transcribe.dll` via the in-app one-click download button or `./scripts/fetch_native.ps1` (also bundled in official portable ZIPs).
    - If omitted, Windy ASR automatically falls back to the built-in Energy + ZCR VAD.
 4. **Cohere Transcribe 2.0 GGUF Model**:
    - Place your `.gguf` model file (e.g. `cohere-transcribe-2.0-nano-Q8_0.gguf`) into `./models/`, **or** set `WINDY_ASR_MODELS_DIR`, **or** specify `cohere_model_path` in the UI.
@@ -92,7 +92,7 @@ cargo run --release -- --bench-wav sample.wav ja cohere-2.0-nano-Q8_0
 
 ### Packaging a Portable Windows ZIP
 
-Bundle `windy-asr-rs.exe` together with your `native/` DLLs (`transcribe.dll`, `onnxruntime.dll`) into a ready-to-run portable archive:
+Bundle `windy-asr.exe` together with your `native/` DLLs (`transcribe.dll`, `onnxruntime.dll`) into a ready-to-run portable archive:
 
 ```bash
 WINDY_ASR_NATIVE_DIR=/path/to/native_dlls \

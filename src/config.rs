@@ -35,6 +35,8 @@ pub fn default_models_dir() -> PathBuf {
 }
 
 pub const NATIVE_RUNTIME_VERSION: &str = "0.6.0";
+pub const ONNXRUNTIME_WIN_X64_URL: &str =
+    "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip";
 
 pub fn native_runtime_download_url(variant: &str) -> Option<&'static str> {
     match variant.trim() {

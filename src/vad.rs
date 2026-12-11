@@ -15,7 +15,7 @@ pub const FRAME_SEC: f32 = FRAME_SAMPLES as f32 / TARGET_SAMPLE_RATE as f32; // 
 
 const SILERO_MODEL_BYTES: &[u8] = include_bytes!("../assets/silero_vad_v5.onnx");
 
-fn resolve_onnxruntime_dll() -> Option<PathBuf> {
+pub fn resolve_onnxruntime_dll() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     for env_key in ["ORT_DYLIB_PATH", "WINDY_ASR_ORT_DLL"] {
         if let Ok(val) = std::env::var(env_key) {

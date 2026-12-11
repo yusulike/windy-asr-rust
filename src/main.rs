@@ -77,7 +77,7 @@ fn run_wav_benchmark(wav_path: &PathBuf, lang: &str, model_preset: &str) -> Resu
     }
     let run_sec = t_run.elapsed().as_secs_f64();
 
-    println!("=== Windy ASR Rust Benchmark ===");
+    println!("=== Windy ASR Benchmark ===");
     println!("Model: {} (load: {:.0} ms)", model_path.display(), load_ms);
     println!(
         "Audio: {} ({:.2}s @ {}Hz {}ch -> {} VAD segments)",
@@ -106,7 +106,7 @@ fn main() -> Result<()> {
     if let Some(pos) = args.iter().position(|a| a == "--bench-wav") {
         let wav = args
             .get(pos + 1)
-            .ok_or_else(|| anyhow!("Usage: windy-asr-rs --bench-wav <file.wav> [lang] [model]"))?;
+            .ok_or_else(|| anyhow!("Usage: windy-asr --bench-wav <file.wav> [lang] [model]"))?;
         let lang = args.get(pos + 2).map(String::as_str).unwrap_or("ja");
         let model = args
             .get(pos + 3)
@@ -123,7 +123,7 @@ fn main() -> Result<()> {
     };
 
     eframe::run_native(
-        "Windy ASR (Rust)",
+        "Windy ASR",
         native_options,
         Box::new(|cc| Ok(Box::new(ui::WindyAsrRsApp::new(cc)))),
     )

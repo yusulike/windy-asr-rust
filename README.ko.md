@@ -1,4 +1,4 @@
-# Windy ASR (Rust)
+# Windy ASR
 
 <p>
   <a href="https://github.com/yusulike/windy-asr-rust/releases"><img src="https://img.shields.io/badge/Version-v0.1.0-1ac2b3" alt="Version: v0.1.0" height="20" /></a>
@@ -14,16 +14,16 @@
 
 [English Documentation (README.md)](./README.md)
 
-**Windy ASR (Rust)**는 PC 마이크 또는 시스템 사운드(WASAPI 루프백)를 캡처해 **저지연 로컬 음성 인식(Cohere Transcribe 2.0)**과 **실시간 로컬 번역(Ollama)**을 수행하며, 반투명 플로팅 자막 오버레이와 `.wav` / `.txt` / `.srt` 동시 세션 녹음을 제공하는 Rust(`egui`) 데스크톱 애플리케이션입니다.
+**Windy ASR**는 PC 마이크 또는 시스템 사운드(WASAPI 루프백)를 캡처해 **저지연 로컬 음성 인식(Cohere Transcribe 2.0)**과 **실시간 로컬 번역(Ollama)**을 수행하며, 반투명 플로팅 자막 오버레이와 `.wav` / `.txt` / `.srt` 동시 세션 녹음을 제공하는 Rust(`egui`) 데스크톱 애플리케이션입니다.
 
-[![Windy ASR (Rust) — YouTube 데모 영상 보기](./assets/screenshot_ko.png)](https://youtu.be/GhOZ5OPtIqI)
+[![Windy ASR — YouTube 데모 영상 보기](./assets/screenshot_ko.png)](https://youtu.be/GhOZ5OPtIqI)
 
 ▶ **[YouTube에서 데모 영상 보기](https://youtu.be/GhOZ5OPtIqI)** — 100% 로컬 실시간 음성 인식·번역 및 플로팅 오버레이
 
 <details>
 <summary>English UI 미리보기 (영문/기타 로캘 Windows에서 자동 선택)</summary>
 
-![Windy ASR (Rust) — English UI](./assets/screenshot_en.png)
+![Windy ASR — English UI](./assets/screenshot_en.png)
 
 </details>
 
@@ -50,8 +50,8 @@
    - **가장 쉬운 방법**: 앱 실행 후 사이드바의 **⬇ Vulkan / CPU** 또는 **⬇ CUDA 12** 버튼을 클릭하면 공식 `transcribe.cpp` 런타임이 `./native/`에 자동 다운로드·설치됩니다.
    - **CLI 스크립트**: `./scripts/fetch_native.ps1` (Vulkan/CPU) 또는 `./scripts/fetch_native.ps1 -Variant cuda` (NVIDIA CUDA 12) 실행.
    - 또는 `transcribe.dll`을 `./native/`에 직접 배치하거나 `WINDY_ASR_NATIVE_DIR` 환경 변수 / `settings_rs.json`의 `native_dll_dir`을 지정합니다.
-3. **ONNX Runtime (`onnxruntime.dll`, Silero VAD v5 사용 시 권장)**:
-   - `onnxruntime.dll`을 `./native/` 또는 `./`에 배치하거나 `ORT_DYLIB_PATH` / `WINDY_ASR_ORT_DLL` 환경 변수를 지정합니다.
+3. **ONNX Runtime (`onnxruntime.dll`, Silero VAD v5용)**:
+   - 앱 내 원클릭 다운로드 버튼 또는 `./scripts/fetch_native.ps1` 실행 시 `transcribe.dll`과 함께 자동 설치됩니다 (공식 포터블 ZIP에도 동봉).
    - 파일이 없어도 내장 에너지+ZCR VAD로 정상 동작합니다.
 4. **Cohere Transcribe 2.0 GGUF 모델**:
    - `.gguf` 모델 파일(예: `cohere-transcribe-2.0-nano-Q8_0.gguf`)을 `./models/` 폴더에 배치하거나, `WINDY_ASR_MODELS_DIR` 환경 변수 또는 UI의 모델 경로를 지정합니다.
@@ -92,7 +92,7 @@ cargo run --release -- --bench-wav sample.wav ja cohere-2.0-nano-Q8_0
 
 ### 포터블 Windows ZIP 패키징
 
-`windy-asr-rs.exe`와 `native/` DLL(`transcribe.dll`, `onnxruntime.dll`)을 하나의 포터블 ZIP으로 묶어 배포할 수 있습니다:
+`windy-asr.exe`와 `native/` DLL(`transcribe.dll`, `onnxruntime.dll`)을 하나의 포터블 ZIP으로 묶어 배포할 수 있습니다:
 
 ```bash
 WINDY_ASR_NATIVE_DIR=/path/to/native_dlls \
